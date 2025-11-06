@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Extrator Multi-TXT para Relatório</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body, html {
+            font-family: "Inter", sans-serif;
+            scroll-behavior: smooth;
+        }
+        summary::marker {
+            color: #3b82f6; 
+        }
+        details[open] summary {
+            border-bottom: 1px solid #e5e7eb;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen p-4 md:p-8">
+
+    <div class="bg-white p-6 md:p-8 rounded-xl shadow-lg w-full max-w-5xl mx-auto">
+        <h1 class="text-2xl font-bold text-center text-gray-800 mb-2">
+            Consolidador de Relatórios TXT
+        </h1>
+        <p class="text-gray-600 text-center mb-6">
+            Selecione ou arraste múltiplos arquivos <code>.txt</code> para gerar um relatório consolidado.
+        </p>
+
+        <div class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center" id="dropZone">
+            <p class="text-gray-500 mb-2">Arraste e solte os arquivos <code>.txt</code> aqui</p>
+            <p class="text-gray-400 text-sm mb-4">- ou -</p>
+            <label for="fileInput" class="cursor-pointer bg-blue-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-blue-700 transition-colors">
+                Selecionar Arquivos
+            </label>
+            <input type="file" id="fileInput" accept=".txt" class="hidden" multiple>
+        </div>
+
+        <div class="flex gap-4 mt-6">
+            <button id="processButton" class="w-full bg-blue-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors" disabled>
+                Processar
+            </button>
+            <button id="clearButton" class="w-full bg-gray-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 transition-colors hidden">
+                Limpar e Recomeçar
+            </button>
+        </div>
+
+        <div id="status" class="mt-4 text-center text-sm"></div>
+
+        <div id="statsContainer" class="mt-8 p-6 bg-blue-50 border border-blue-200 rounded-lg hidden">
+            <h2 class="text-xl font-bold text-gray-800 mb-4">Resumo Geral</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="bg-white p-4 rounded-lg shadow-sm border">
+                    <p class="text-sm font-medium text-gray-500">Valor Total Geral</p>
+                    <p id="totalGeralValor" class="text-2xl font-bold text-blue-700 font-mono">R$ 0,00</p>
+                </div>
+                <div class="bg-white p-4 rounded-lg shadow-sm border">
+                    <p class="text-sm font-medium text-gray-500">Arquivos Processados</p>
+                    <p id="totalGeralArquivos" class="text-2xl font-bold text-blue-700">0</p>
+                </div>
+            </div>
+        </div>
+
+        <div id="containerResultadosArquivos" class="mt-6 hidden">
+            <h2 class="text-xl font-bold text-gray-800 mb-4">Resultados por Arquivo</h2>
+            <div id="listaArquivos" class="space-y-3">
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const POSICOES = {
+            NOME_INICIO: 10,  
+            NOME_FIM: 60,   
+            VALOR_INICIO: 85, 
+            VALOR_FIM: 98  
+        };
+
+        const fileInput = document.getElementById('fileInput');
+        const processButton = document.getElementById('processButton');
+        const clearButton = document.getElementById('clearButton');
+        const statusEl = document.getElementById('status');
+        const dropZone = document.getElementById('dropZone');
+
+        const statsContainer = document.getElementById('statsContainer');
+        const totalGeralValor = document.getElementById('totalGeralValor');
+        const totalGeralArquivos = document.getElementById('totalGeralArquivos');
+        const containerResultadosArquivos = document.getElementById('containerResultadosArquivos');
+        const listaArquivos = document.getElementById('listaArquivos');
+
+        let filesToProcess = null;
+
+        const formatter = new Intl.NumberFormat('pt-BR', {
+            style: 'currency',
+            currency: 'BRL'
+        });
+
+
+        function handleFileSelect(fileList) {
+            if (fileList && fileList.length > 0) {
+                const allTxt = Array.from(fileList).every(f => f.type === 'text/plain');
+                
+                if (allTxt) {
+                    filesToProcess = fileList;
+                    const plural = fileList.length > 1 ? 's' : '';
+                    statusEl.textContent = `${fileList.length} arquivo${plural} selecionado${plural}.`;
+                    statusEl.className = 'mt-4 text-center text-sm text-blue-600';
+                    processButton.disabled = false;
+                } else {
+                    filesToProcess = null;
+                    statusEl.textContent = 'Erro: Por favor, selecione apenas arquivos .txt válidos.';
+                    statusEl.className = 'mt-4 text-center text-sm text-red-600';
+                    processButton.disabled = true;
+                }
+            } else {
+                filesToProcess = null;
+                statusEl.textContent = '';
+                processButton.disabled = true;
+            }
+        }
+        
+        fileInput.addEventListener('change', (e) => handleFileSelect(e.target.files));
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('border-blue-500', 'bg-blue-50');
+        });
+        dropZone.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-blue-500', 'bg-blue-50');
+        });
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-blue-500', 'bg-blue-50');
+            const files = e.dataTransfer.files;
+            fileInput.files = files; // Sincroniza com o input
+            handleFileSelect(files);
+        });
+
+        processButton.addEventListener('click', processarArquivos);
+        
+        clearButton.addEventListener('click', () => {
+            fileInput.value = '';
+            filesToProcess = null;
+            statusEl.textContent = '';
+            
+            statsContainer.classList.add('hidden');
+            containerResultadosArquivos.classList.add('hidden');
+            listaArquivos.innerHTML = '';
+            totalGeralValor.textContent = 'R$ 0,00';
+            totalGeralArquivos.textContent = '0';
+            
+            clearButton.classList.add('hidden');
+            processButton.classList.remove('hidden');
+            processButton.disabled = true;
+            dropZone.classList.remove('hidden');
+        });
+
+        function lerArquivo(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                
+                reader.onload = (e) => {
+                    try {
+                        const content = e.target.result;
+                        const lines = content.split('\n');
+                        const dadosExtraidos = [];
+                        let totalArquivo = 0;
+
+                        for (const line of lines) {
+                            if (line.length < POSICOES.VALOR_FIM) {
+                                continue;
+                            }
+
+                            const nome = line.substring(POSICOES.NOME_INICIO, POSICOES.NOME_FIM)
+                                           .replace(/\u00A0/g, ' ') 
+                                           .trim();
+                            
+                            const valorStr = line.substring(POSICOES.VALOR_INICIO, POSICOES.VALOR_FIM)
+                                               .replace(/\u00A0/g, ' ')
+                                               .trim();
+                            
+                            const valor = parseFloat(valorStr);
+
+                            if (nome && !isNaN(valor)) {
+                                dadosExtraidos.push({ nome, valor });
+                                totalArquivo += valor;
+                            }
+                        }
+                        
+                        resolve({
+                            filename: file.name,
+                            data: dadosExtraidos,
+                            total: totalArquivo
+                        });
+
+                    } catch (error) {
+                        console.error(`Erro ao processar ${file.name}:`, error);
+                        reject(error);
+                    }
+                };
+
+                reader.onerror = () => {
+                    statusEl.textContent = `Erro ao ler o arquivo ${file.name}.`;
+                    statusEl.className = 'mt-4 text-center text-sm text-red-600';
+                    reject(new Error(`Erro ao ler ${file.name}`));
+                };
+
+                reader.readAsText(file, 'ISO-8859-1'); 
+            });
+        }
+
+        async function processarArquivos() {
+            if (!filesToProcess || filesToProcess.length === 0) return;
+
+            statusEl.textContent = `Processando ${filesToProcess.length} arquivo(s)...`;
+            statusEl.className = 'mt-4 text-center text-sm text-blue-600';
+            processButton.disabled = true;
+
+            const promessasDeLeitura = Array.from(filesToProcess).map(lerArquivo);
+
+            try {
+                const resultadosCompletos = await Promise.all(promessasDeLeitura);
+                
+                renderizarResultados(resultadosCompletos);
+
+                statusEl.textContent = `Sucesso! ${resultadosCompletos.length} arquivo(s) processado(s).`;
+                statusEl.className = 'mt-4 text-center text-sm text-green-600';
+                
+                processButton.classList.add('hidden');
+                clearButton.classList.remove('hidden');
+                dropZone.classList.add('hidden'); 
+
+            } catch (error) {
+                console.error("Erro ao processar arquivos:", error);
+                statusEl.textContent = 'Erro ao processar um ou mais arquivos. Verifique o console.';
+                statusEl.className = 'mt-4 text-center text-sm text-red-600';
+                processButton.disabled = false;
+            }
+        }
+
+        function renderizarResultados(resultados) {
+            listaArquivos.innerHTML = ''; 
+            let totalGeral = 0;
+
+            for (const arquivo of resultados) {
+                if (arquivo.data.length === 0) continue; 
+
+                totalGeral += arquivo.total;
+                
+                const details = document.createElement('details');
+                details.className = 'bg-white border border-gray-200 rounded-lg shadow-sm open:shadow-md';
+                
+                const summary = document.createElement('summary');
+                summary.className = 'p-4 cursor-pointer hover:bg-gray-50 flex justify-between items-center font-semibold text-gray-800';
+                
+                summary.innerHTML = `
+                    <div class="flex flex-col md:flex-row md:items-center md:gap-4">
+                        <span class="text-base text-blue-700">${arquivo.filename}</span>
+                        <span class="text-sm text-gray-500 font-normal">${arquivo.data.length} registros</span>
+                    </div>
+                    <span class="text-base font-bold text-gray-900 font-mono">${formatter.format(arquivo.total)}</span>
+                `;
+                
+                const contentDiv = document.createElement('div');
+                contentDiv.className = 'p-4 border-t border-gray-200 max-h-96 overflow-y-auto';
+                
+                const table = document.createElement('table');
+                table.className = 'w-full text-left text-sm';
+                
+                table.innerHTML = `
+                    <thead class="bg-gray-50 sticky top-0">
+                        <tr>
+                            <th class="p-2 font-semibold text-gray-600">Nome Completo</th>
+                            <th class="p-2 font-semibold text-gray-600 text-right">Valor</th>
+                        </tr>
+                    </thead>
+                `;
+                
+                const tbody = document.createElement('tbody');
+                tbody.className = 'divide-y divide-gray-100';
+                
+                for (const item of arquivo.data) {
+                    tbody.innerHTML += `
+                        <tr class="hover:bg-gray-50">
+                            <td class="p-2 text-gray-700">${item.nome}</td>
+                            <td class="p-2 text-gray-700 text-right font-mono">${formatter.format(item.valor)}</td>
+                        </tr>
+                    `;
+                }
+                
+                table.appendChild(tbody);
+                contentDiv.appendChild(table);
+                details.appendChild(summary);
+                details.appendChild(contentDiv);
+                
+                listaArquivos.appendChild(details);
+            }
+
+            totalGeralValor.textContent = formatter.format(totalGeral);
+            totalGeralArquivos.textContent = resultados.length;
+            
+            statsContainer.classList.remove('hidden');
+            containerResultadosArquivos.classList.remove('hidden');
+            window.location.hash = "statsContainer";
+        }
+
+    </script>
+
+</body>
+</html>
